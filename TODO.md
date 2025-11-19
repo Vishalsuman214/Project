@@ -1,9 +1,15 @@
-# TODO: Fix Reminders Not Sending Properly on Vercel
+# TODO: Fix MongoDB Authentication Failure
 
-## Tasks
-- [x] Fix `/cron/reminders` route in `api/index.py` to ensure proper Flask app context handling
-- [x] Add better error handling and logging to the cron route
-- [x] Ensure MongoDB connections work properly in serverless context in `api/mongo_handler.py`
-- [x] Add timeout handling for email sending in serverless environment in `api/email_service.py`
-- [x] Test the cron functionality locally
-- [x] Commit all changes to git
+## Completed Tasks
+- [x] Updated `api/mongo_handler.py` to require `MONGO_URI` environment variable instead of using hardcoded credentials.
+
+## Pending Tasks
+- [ ] Set the `MONGO_URI` environment variable with the correct MongoDB connection string (including valid username and password).
+- [ ] Test the MongoDB connection using `test_connection.py` to ensure authentication works.
+- [ ] Deploy or run the application and verify login functionality.
+
+## Notes
+- The previous hardcoded credentials ('Vishal:Vishal1234') were incorrect, causing the authentication failure.
+- Ensure the MongoDB Atlas cluster has the correct user with proper permissions.
+- For local development, create a `.env` file and load it using `python-dotenv`.
+- For production (e.g., Vercel), set the `MONGO_URI` in the environment variables.

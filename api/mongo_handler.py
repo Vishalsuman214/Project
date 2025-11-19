@@ -22,10 +22,9 @@ def get_client():
 
         from urllib.parse import quote_plus
 
-        MONGO_URI = os.environ.get(
-            "MONGO_URI",
-            f"mongodb+srv://Vishal:{quote_plus('Vishal1234')}@cluster0.fc7cyys.mongodb.net/?appName=Cluster0"
-        )
+        MONGO_URI = os.environ.get("MONGO_URI")
+        if not MONGO_URI:
+            raise ValueError("MONGO_URI environment variable is not set. Please set it to your MongoDB connection string.")
 
         try:
             if MONGO_URI.startswith("mongodb+srv://"):
