@@ -182,7 +182,7 @@
             filter: brightness(1.1);
         }
         .btn-outline-danger-custom {
-            border: 2px solid #dc3545;
+            border: 2px solid #c46416ff;
             color: #dc3545;
             padding: 8px 16px;
             border-radius: 8px;
@@ -401,7 +401,7 @@
 
         // Dynamic background color cycling
         let colorIndex = 0;
-        const colors = ['#667eea', '#764ba2', '#f093fb', '#f5576c', '#4facfe', '#00f2fe'];
+        const colors = ['#667eea', '#764ba2', '#0e74aaff', '#f5576c', '#4facfe', '#00f2fe'];
         setInterval(() => {
             document.body.style.setProperty('--accent-color', colors[colorIndex]);
             colorIndex = (colorIndex + 1) % colors.length;

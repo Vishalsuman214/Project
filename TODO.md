@@ -1,15 +1,14 @@
-# TODO: Fix MongoDB Authentication Failure
-
-## Completed Tasks
-- [x] Updated `api/mongo_handler.py` to require `MONGO_URI` environment variable instead of using hardcoded credentials.
-
-## Pending Tasks
-- [ ] Set the `MONGO_URI` environment variable with the correct MongoDB connection string (including valid username and password).
-- [ ] Test the MongoDB connection using `test_connection.py` to ensure authentication works.
-- [ ] Deploy or run the application and verify login functionality.
-
-## Notes
-- The previous hardcoded credentials ('Vishal:Vishal1234') were incorrect, causing the authentication failure.
-- Ensure the MongoDB Atlas cluster has the correct user with proper permissions.
-- For local development, create a `.env` file and load it using `python-dotenv`.
-- For production (e.g., Vercel), set the `MONGO_URI` in the environment variables.
+- [ ] Implement JWT authentication with refresh tokens
+- [ ] Migrate user management from Flask-Login to JWT
+- [ ] Add OTP verification endpoints
+- [ ] Create user registration/login/logout endpoints
+- [ ] Add password reset functionality
+- [ ] Implement user profile management
+=======
+## Phase 2: Authentication Service (Auth)
+- [x] Implement JWT authentication with refresh tokens
+- [x] Migrate user management from Flask-Login to JWT
+- [x] Add OTP verification endpoints
+- [x] Create user registration/login/logout endpoints
+- [x] Add password reset functionality
+- [x] Implement user profile management

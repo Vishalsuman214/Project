@@ -221,6 +221,48 @@
         // Create particles every 500ms
         setInterval(createParticle, 500);
 
+        // Password strength validation
+        document.querySelector('form').addEventListener('submit', function(e) {
+            const password = document.querySelector('input[name="password"]').value;
+
+            if (password.length < 8) {
+                e.preventDefault();
+                showAlert('Password must be at least 8 characters long.', 'danger');
+                return;
+            }
+            if (!/[A-Z]/.test(password)) {
+                e.preventDefault();
+                showAlert('Password must contain at least one uppercase letter.', 'danger');
+                return;
+            }
+            if (!/[a-z]/.test(password)) {
+                e.preventDefault();
+                showAlert('Password must contain at least one lowercase letter.', 'danger');
+                return;
+            }
+            if (!/\d/.test(password)) {
+                e.preventDefault();
+                showAlert('Password must contain at least one digit.', 'danger');
+                return;
+            }
+            if (!/[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]/.test(password)) {
+                e.preventDefault();
+                showAlert('Password must contain at least one special character (!@#$%^&*()_+-=[]{}|;:,.<>?).', 'danger');
+                return;
+            }
+        });
+
+        function showAlert(message, type) {
+            const alertDiv = document.createElement('div');
+            alertDiv.className = `alert alert-${type} alert-dismissible fade show`;
+            alertDiv.innerHTML = `
+                ${message}
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            `;
+            document.querySelector('.login-container').prepend(alertDiv);
+            setTimeout(() => alertDiv.remove(), 5000);
+        }
+
         // Dynamic color cycling
         let colorIndex = 0;
         const colors = ['#667eea', '#764ba2', '#f093fb', '#f5576c', '#4facfe', '#00f2fe'];

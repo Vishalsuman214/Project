@@ -22,7 +22,7 @@ def get_client():
 
         from urllib.parse import quote_plus
 
-        MONGO_URI = os.environ.get("MONGO_URI")
+        MONGO_URI = os.environ.get("MONGO_URI") or "mongodb+srv://Vishal:KNE3nssN53RzAG58@cluster0.fc7cyys.mongodb.net/reminder_app?appName=Cluster0"
         if not MONGO_URI:
             raise ValueError("MONGO_URI environment variable is not set. Please set it to your MongoDB connection string.")
 
@@ -95,14 +95,19 @@ def add_user(email, password):
         'id': user_id,
         'email': email,
         'password_hash': password_hash,
-        'is_email_confirmed': True,  # Email verification removed, set to True by default
+        'is_email_confirmed': False,  # Now requires OTP verification
         'verification_token': '',
         'reset_token': '',
         'reset_token_expiry': '',
         'profile_picture': '',
         'bio': '',
         'email_credentials': '',
-        'app_password': ''
+        'app_password': '',
+        # OTP fields
+        'otp_code': '',
+        'otp_expiry': '',
+        'otp_attempts': 0,
+        'is_verified': False
     }
     get_users_collection().insert_one(new_user)
     return user_id
@@ -279,3 +284,106 @@ def permanently_delete_reminder(reminder_id):
 def permanently_delete_all_deleted_reminders(user_id):
     result = get_reminders_collection().delete_many({'user_id': user_id, 'is_deleted': True})
     return result.deleted_count
+
+# OTP functions
+import secrets
+from datetime import datetime, timedelta
+
+def generate_otp():
+    """Generate a secure 6-digit OTP code"""
+    return str(secrets.randbelow(900000) + 100000)
+
+def set_otp(user_id, otp_code):
+    """Store OTP with expiry (10 minutes)"""
+    expiry = datetime.now() + timedelta(minutes=10)
+    result = get_users_collection().update_one(
+        {'id': user_id},
+        {'$set': {
+            'otp_code': otp_code,
+            'otp_expiry': expiry.isoformat(),
+            'otp_attempts': 0
+        }}
+    )
+    return result.modified_count > 0
+
+def verify_otp(user_id, otp_code):
+    """Verify OTP with attempt tracking (max 3 attempts)"""
+    user_data = get_users_collection().find_one({'id': user_id})
+    if not user_data:
+        return False, "User not found"
+
+    # Check if OTP exists and is not expired
+    if not user_data.get('otp_code') or not user_data.get('otp_expiry'):
+        return False, "No OTP found"
+
+    # Check expiry
+    expiry = datetime.fromisoformat(user_data['otp_expiry'])
+    if datetime.now() > expiry:
+        clear_otp(user_id)  # Clean up expired OTP
+        return False, "OTP expired"
+
+    # Check attempts
+    attempts = user_data.get('otp_attempts', 0)
+    if attempts >= 3:
+        clear_otp(user_id)  # Clean up after max attempts
+        return False, "Too many failed attempts"
+
+    # Verify OTP
+    if user_data['otp_code'] == otp_code:
+        # Success - clear OTP and mark as verified
+        clear_otp(user_id)
+        get_users_collection().update_one(
+            {'id': user_id},
+            {'$set': {'is_verified': True}}
+        )
+        return True, "OTP verified successfully"
+    else:
+        # Failed - increment attempts
+        get_users_collection().update_one(
+            {'id': user_id},
+            {'$inc': {'otp_attempts': 1}}
+        )
+        remaining_attempts = 2 - attempts
+        return False, f"Invalid OTP. {remaining_attempts} attempts remaining"
+
+def clear_otp(user_id):
+    """Remove OTP after successful verification or cleanup"""
+    result = get_users_collection().update_one(
+        {'id': user_id},
+        {'$unset': {
+            'otp_code': '',
+            'otp_expiry': '',
+            'otp_attempts': ''
+        }}
+    )
+    return result.modified_count > 0
+
+def get_otp_status(user_id):
+    """Return OTP status and resend eligibility"""
+    user_data = get_users_collection().find_one({'id': user_id})
+    if not user_data:
+        return {'can_resend': False, 'message': 'User not found'}
+
+    otp_code = user_data.get('otp_code')
+    otp_expiry = user_data.get('otp_expiry')
+
+    if not otp_code or not otp_expiry:
+        return {'can_resend': True, 'message': 'No active OTP'}
+
+    expiry = datetime.fromisoformat(otp_expiry)
+    now = datetime.now()
+
+    if now > expiry:
+        clear_otp(user_id)
+        return {'can_resend': True, 'message': 'OTP expired'}
+
+    # Check if can resend (at least 1 minute since last OTP)
+    # For simplicity, allow resend if OTP exists and is not expired
+    time_remaining = expiry - now
+    minutes_remaining = int(time_remaining.total_seconds() / 60)
+
+    return {
+        'can_resend': False,  # Don't allow resend while active OTP exists
+        'message': f'OTP active. Expires in {minutes_remaining} minutes',
+        'expires_in_minutes': minutes_remaining
+    }

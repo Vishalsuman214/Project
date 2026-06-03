@@ -8,9 +8,13 @@ from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 import os
 import sys
+import re
 from datetime import datetime
 from sendgrid import SendGridAPIClient
 from sendgrid.helpers.mail import Mail as SendGridMail, Email, To, Content
+
+# Import OTP functions
+from api.mongo_handler import generate_otp, set_otp, verify_otp, clear_otp, get_otp_status
 
 # Add project directory to path for imports when running as script
 sys.path.insert(0, 'py-project')
@@ -18,6 +22,32 @@ sys.path.insert(0, 'py-project')
 from api.mongo_handler import add_user, get_user_by_email, get_user_by_id, verify_password, generate_verification_token, set_verification_token, verify_email, generate_reset_token, set_reset_token, reset_password, update_user_email_credentials, update_user_profile_picture, update_user_bio, update_user_password
 
 # System email credentials (loaded inside functions for dynamic updates)
+
+def validate_strong_password(password):
+    """
+    Validate password strength requirements:
+    - At least 8 characters
+    - At least one uppercase letter
+    - At least one lowercase letter
+    - At least one digit
+    - At least one special character
+    """
+    if len(password) < 8:
+        return False, "Password must be at least 8 characters long."
+
+    if not re.search(r'[A-Z]', password):
+        return False, "Password must contain at least one uppercase letter."
+
+    if not re.search(r'[a-z]', password):
+        return False, "Password must contain at least one lowercase letter."
+
+    if not re.search(r'\d', password):
+        return False, "Password must contain at least one digit."
+
+    if not re.search(r'[!@#$%^&*()_+\-=\[\]{}|;:,.<>?]', password):
+        return False, "Password must contain at least one special character (!@#$%^&*()_+-=[]{}|;:,.<>?)."
+
+    return True, "Password is strong."
 
 auth_bp = Blueprint('auth', __name__)
 
@@ -201,6 +231,80 @@ def send_verification_email_to_credentials(email, app_password):
         print(f"❌ Unexpected error sending verification email to {email}: {e}")
         return False
 
+def send_otp_email(email, otp_code):
+    """Send OTP email using SendGrid or fallback to SMTP"""
+    try:
+        sendgrid_api_key = os.environ.get('SENDGRID_API_KEY')
+        SYSTEM_SENDER_EMAIL = os.environ.get('SYSTEM_SENDER_EMAIL') or "noreply@reminderapp.local"
+
+        body = f"""
+        Hello!
+
+        Your OTP (One-Time Password) for Alertify Reminder App is:
+
+        {otp_code}
+
+        This code will expire in 10 minutes.
+
+        If you didn't request this OTP, please ignore this email.
+
+        ---
+        This is an automated email from Alertify Reminder App.
+        """
+
+        if sendgrid_api_key:
+            # Use SendGrid for sending email
+            sg = SendGridAPIClient(sendgrid_api_key)
+            from_email = Email(SYSTEM_SENDER_EMAIL)
+            to_email = To(email)
+            subject = "Your OTP for Alertify Reminder App"
+            content = Content("text/plain", body)
+            mail = SendGridMail(from_email, to_email, subject, content)
+
+            response = sg.send(mail)
+            if response.status_code == 202:
+                print(f"✅ OTP email sent to {email} via SendGrid")
+                return True
+            else:
+                print(f"❌ SendGrid error: {response.status_code} - {response.body}")
+                return False
+        else:
+            # Fallback to SMTP if SendGrid not configured
+            SYSTEM_SENDER_PASSWORD = os.environ.get('SYSTEM_SENDER_PASSWORD')
+            smtp_server = os.environ.get('SMTP_SERVER', 'smtp.gmail.com')
+            smtp_port = int(os.environ.get('SMTP_PORT', '587'))
+
+            if SYSTEM_SENDER_PASSWORD:
+                # Create message
+                msg = MIMEMultipart()
+                msg['From'] = SYSTEM_SENDER_EMAIL
+                msg['To'] = email
+                msg['Subject'] = "Your OTP for Alertify Reminder App"
+                msg.attach(MIMEText(body, 'plain'))
+
+                # Send email with increased timeout
+                server = smtplib.SMTP(smtp_server, smtp_port, timeout=30)
+                server.starttls()
+                server.login(SYSTEM_SENDER_EMAIL, SYSTEM_SENDER_PASSWORD)
+                text = msg.as_string()
+                server.sendmail(SYSTEM_SENDER_EMAIL, email, text)
+                server.quit()
+
+                print(f"✅ OTP email sent to {email} via SMTP")
+            else:
+                # Fallback for development: log OTP content to console
+                print("⚠️ Neither SendGrid API key nor SMTP password set, logging OTP content for development")
+                print(f"📧 OTP email for {email}:")
+                print(f"Subject: Your OTP for Alertify Reminder App")
+                print(f"Body:\n{body}")
+                print("✅ OTP email logged (copy the OTP code above)")
+
+        return True
+
+    except Exception as e:
+        print(f"❌ Error sending OTP email to {email}: {e}")
+        return False
+
 class User:
     def __init__(self, id, email, password_hash):
         self.id = id
@@ -225,6 +329,12 @@ def signup():
         email = request.form.get('email')
         password = request.form.get('password')
 
+        # Validate password strength
+        is_valid, message = validate_strong_password(password)
+        if not is_valid:
+            flash(message, 'error')
+            return redirect(url_for('auth.signup'))
+
         # Check if user already exists
         user_data = get_user_by_email(email)
         if user_data:
@@ -234,9 +344,15 @@ def signup():
         # Create new user
         user_id = add_user(email, password)
 
-        flash('Account created successfully! You can now log in.', 'success')
-
-        return redirect(url_for('auth.login'))
+        # Generate and send OTP
+        otp_code = generate_otp()
+        if set_otp(user_id, otp_code) and send_otp_email(email, otp_code):
+            flash('Account created! Please check your email for OTP verification.', 'success')
+            session['pending_user_id'] = user_id
+            return redirect(url_for('auth.verify_otp'))
+        else:
+            flash('Account created but failed to send OTP. Please try logging in.', 'warning')
+            return redirect(url_for('auth.login'))
 
     return render_template('signup.html')
 
@@ -301,8 +417,10 @@ def reset_password_route():
             flash('Passwords do not match.', 'error')
             return render_template('reset_password.html', token=token)
 
-        if len(password) < 6:
-            flash('Password must be at least 6 characters.', 'error')
+        # Validate password strength
+        is_valid, message = validate_strong_password(password)
+        if not is_valid:
+            flash(message, 'error')
             return render_template('reset_password.html', token=token)
 
         if reset_password(token, password):

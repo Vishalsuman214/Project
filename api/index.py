@@ -16,7 +16,8 @@ from api.email_service import check_and_send_reminders
 # Load environment variables from .env file if it exists
 try:
     from dotenv import load_dotenv
-    load_dotenv(encoding='utf-8')
+    dotenv_path = os.path.join(os.path.dirname(__file__), '..', '.env')
+    load_dotenv(dotenv_path=dotenv_path, encoding='utf-8')
 except ImportError:
     pass  # python-dotenv not installed, skip loading .env
 
@@ -31,7 +32,7 @@ def create_app():
     missing_vars = [var for var in required_env_vars if not os.environ.get(var)]
     if missing_vars:
         import sys
-        print(f"❌ Missing required environment variables: {', '.join(missing_vars)}", file=sys.stderr)
+        print(f"ERROR: Missing required environment variables: {', '.join(missing_vars)}", file=sys.stderr)
         sys.exit(1)
 
     @app.errorhandler(404)
@@ -42,14 +43,21 @@ def create_app():
     def internal_error(e):
         # Log the error and return JSON response
         import traceback
-        traceback.print_exc()
+        try:
+            traceback.print_exc()
+        except OSError:
+            pass
         return jsonify(error=str(e)), 500
 
     @app.errorhandler(Exception)
     def handle_exception(e):
         # Log the error and return JSON response
         import traceback
-        traceback.print_exc()
+        try:
+            traceback.print_exc()
+        except OSError:
+            # Ignore OSError when printing traceback (e.g., invalid file descriptor)
+            pass
         return jsonify(error=str(e)), 500
 
     @login_manager.user_loader
@@ -91,16 +99,19 @@ def create_app():
 
     @app.route('/cron/reminders')
     def cron_reminders():
-        print("🔄 Cron job /cron/reminders triggered")
+        print("INFO: Cron job /cron/reminders triggered")
         try:
             with app.app_context():
                 check_and_send_reminders(app)
-            print("✅ Cron job /cron/reminders completed successfully")
+            print("SUCCESS: Cron job /cron/reminders completed successfully")
             return 'Reminders checked successfully', 200
         except Exception as e:
-            print(f"❌ Error in cron job /cron/reminders: {e}")
+            print(f"ERROR: Error in cron job /cron/reminders: {e}")
             import traceback
-            traceback.print_exc()
+            try:
+                traceback.print_exc()
+            except OSError:
+                pass
             return f'Error checking reminders: {str(e)}', 500
 
     # Register blueprints
@@ -112,9 +123,9 @@ def create_app():
 
     # Set up background scheduler for email reminders (only for local development, not Vercel)
     if os.environ.get('VERCEL'):
-        print("⚠️ VERCEL environment detected - background scheduler disabled")
+        print("WARNING: VERCEL environment detected - background scheduler disabled")
     else:
-        print("✅ Starting background scheduler for reminders")
+        print("INFO: Starting background scheduler for reminders")
         try:
             scheduler = BackgroundScheduler(executors={
                 'default': ThreadPoolExecutor(20),
@@ -133,20 +144,20 @@ def create_app():
 
             # Start the scheduler
             scheduler.start()
-            print("✅ Background scheduler started - will check reminders every 5 minutes")
+            print("SUCCESS: Background scheduler started - will check reminders every 5 minutes")
 
             # Shut down the scheduler when exiting the app
             import atexit
             atexit.register(lambda: scheduler.shutdown())
         except Exception as e:
             import traceback
-            print("❌ Failed to start background scheduler:", e)
-            traceback.print_exc()
+            print("ERROR: Failed to start background scheduler:", e)
+            try:
+                traceback.print_exc()
+            except OSError:
+                pass
 
     return app
-
-# For Vercel deployment
-app = create_app()
 
 # For Vercel deployment
 app = create_app()
